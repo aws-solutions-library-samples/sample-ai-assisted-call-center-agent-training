@@ -8,7 +8,7 @@ import { ScenarioSelector } from './components/ScenarioSelector';
 
 function App() {
   return (
-    <Authenticator>
+    <Authenticator hideSignUp>
       {({ signOut, user }) => (
         <>
           <TopNavigation

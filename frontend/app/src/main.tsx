@@ -13,7 +13,7 @@ Amplify.configure(awsconfig)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Authenticator>
+    <Authenticator hideSignUp>
       {({ signOut, user }: { signOut?: () => void; user?: any }) => (
         <App signOut={signOut} user={user} />
       )}

@@ -1,6 +1,6 @@
 {
   "name": "call-center-training-deployment",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "description": "AWS CDK infrastructure for Call Center Training Agent",
   "main": "bin/app.js",
   "scripts": {

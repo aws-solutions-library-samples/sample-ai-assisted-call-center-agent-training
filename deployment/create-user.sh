@@ -3,7 +3,9 @@
 
 set -e
 
-STACK_NAME="${STACK_NAME:-CallCenterTraining-Connect}"
+# Creates the user in every deployed pool: CallCenterTraining-Web (Web UI) and
+# CallCenterTraining-Connect (Connect Admin UI). Set STACK_NAME to target only one.
+STACK_NAMES="${STACK_NAME:-CallCenterTraining-Web CallCenterTraining-Connect}"
 EMAIL="${1}"
 PASSWORD="${2}"
 GROUP=""
@@ -38,64 +40,88 @@ if [ -z "$EMAIL" ] || [ -z "$PASSWORD" ]; then
     exit 1
 fi
 
-echo -e "${BLUE}Creating Cognito user...${NC}"
+# Create or update the user in a single pool
+upsert_user() {
+    local USER_POOL_ID="$1"
 
-# Get User Pool ID
-USER_POOL_ID=$(aws cloudformation describe-stacks \
-  --stack-name "$STACK_NAME" \
-  --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
-  --output text)
+    # Check if user already exists
+    if aws cognito-idp admin-get-user \
+      --user-pool-id "$USER_POOL_ID" \
+      --username "$EMAIL" &> /dev/null; then
 
-if [ -z "$USER_POOL_ID" ]; then
-    echo -e "${RED}Error:${NC} Could not find User Pool ID from stack $STACK_NAME"
-    exit 1
-fi
+        echo -e "${BLUE}User already exists. Updating password...${NC}"
 
-echo "User Pool ID: $USER_POOL_ID"
+        aws cognito-idp admin-set-user-password \
+          --user-pool-id "$USER_POOL_ID" \
+          --username "$EMAIL" \
+          --password "$PASSWORD" \
+          --permanent
+
+        echo -e "${GREEN}✓${NC} Password updated for $EMAIL"
+    else
+        echo -e "${BLUE}Creating new user...${NC}"
+
+        aws cognito-idp admin-create-user \
+          --user-pool-id "$USER_POOL_ID" \
+          --username "$EMAIL" \
+          --temporary-password "$PASSWORD" \
+          --user-attributes Name=email,Value="$EMAIL" Name=email_verified,Value=true \
+          --message-action SUPPRESS
+
+        # Set permanent password
+        aws cognito-idp admin-set-user-password \
+          --user-pool-id "$USER_POOL_ID" \
+          --username "$EMAIL" \
+          --password "$PASSWORD" \
+          --permanent
+
+        echo -e "${GREEN}✓${NC} User created: $EMAIL"
+    fi
+
+    # Only pools that define the group (the Connect Admin UI pool has none)
+    if [ -n "$GROUP" ]; then
+        if aws cognito-idp get-group \
+          --user-pool-id "$USER_POOL_ID" \
+          --group-name "$GROUP" &> /dev/null; then
+
+            echo -e "${BLUE}Adding user to group '${GROUP}'...${NC}"
+
+            aws cognito-idp admin-add-user-to-group \
+              --user-pool-id "$USER_POOL_ID" \
+              --username "$EMAIL" \
+              --group-name "$GROUP"
+
+            echo -e "${GREEN}✓${NC} Added to group: $GROUP"
+        else
+            echo "Group '$GROUP' not defined in this pool, skipping"
+        fi
+    fi
+}
+
 echo "Email: $EMAIL"
+FOUND=0
 
-# Check if user already exists
-if aws cognito-idp admin-get-user \
-  --user-pool-id "$USER_POOL_ID" \
-  --username "$EMAIL" &> /dev/null; then
+for STACK in $STACK_NAMES; do
+    # Web stack exports UserPoolId, Connect stack exports AdminUserPoolId
+    USER_POOL_ID=$(aws cloudformation describe-stacks \
+      --stack-name "$STACK" \
+      --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId` || OutputKey==`AdminUserPoolId`].OutputValue | [0]' \
+      --output text 2>/dev/null || true)
 
-    echo -e "${BLUE}User already exists. Updating password...${NC}"
+    if [ -z "$USER_POOL_ID" ] || [ "$USER_POOL_ID" = "None" ]; then
+        echo "Skipping $STACK (stack or user pool not found)"
+        continue
+    fi
 
-    aws cognito-idp admin-set-user-password \
-      --user-pool-id "$USER_POOL_ID" \
-      --username "$EMAIL" \
-      --password "$PASSWORD" \
-      --permanent
+    echo ""
+    echo -e "${BLUE}Creating Cognito user in $STACK ($USER_POOL_ID)...${NC}"
+    upsert_user "$USER_POOL_ID"
+    FOUND=1
+done
 
-    echo -e "${GREEN}✓${NC} Password updated for $EMAIL"
-else
-    echo -e "${BLUE}Creating new user...${NC}"
-
-    aws cognito-idp admin-create-user \
-      --user-pool-id "$USER_POOL_ID" \
-      --username "$EMAIL" \
-      --temporary-password "$PASSWORD" \
-      --message-action SUPPRESS
-
-    # Set permanent password
-    aws cognito-idp admin-set-user-password \
-      --user-pool-id "$USER_POOL_ID" \
-      --username "$EMAIL" \
-      --password "$PASSWORD" \
-      --permanent
-
-    echo -e "${GREEN}✓${NC} User created: $EMAIL"
-fi
-
-if [ -n "$GROUP" ]; then
-    echo -e "${BLUE}Adding user to group '${GROUP}'...${NC}"
-
-    aws cognito-idp admin-add-user-to-group \
-      --user-pool-id "$USER_POOL_ID" \
-      --username "$EMAIL" \
-      --group-name "$GROUP"
-
-    echo -e "${GREEN}✓${NC} Added to group: $GROUP"
+if [ "$FOUND" -eq 0 ]; then
+    echo -e "${RED}Error:${NC} Could not find a User Pool ID in stacks: $STACK_NAMES"
+    exit 1
 fi
 
 echo ""

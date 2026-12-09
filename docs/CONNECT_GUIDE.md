@@ -210,7 +210,7 @@ aws secretsmanager get-secret-value \
   --query SecretString --output text
 ```
 
-> The Connect Admin UI (CloudFront dashboard) uses its own separate Cognito user pool. See the Admin UI output `AdminUserPoolId` from the stack, or add a dedicated admin user via the AWS Cognito console. The repo's `deployment/create-user.sh` targets the Web UI stack's Cognito pool, not the Connect Admin UI pool.
+> The Connect Admin UI (CloudFront dashboard) uses its own separate Cognito user pool. `deployment/create-user.sh` creates the user in both this pool (`AdminUserPoolId`) and the Web UI pool; set `STACK_NAME=CallCenterTraining-Connect` to target only this one.
 
 ---
 
